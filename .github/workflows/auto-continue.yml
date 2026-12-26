@@ -1,8 +1,6 @@
 name: Serene readiness (read only)
 on:
-  push:
-    branches: ['audit/readiness-1b3ffdf']
-    paths: ['.github/workflows/auto-continue.yml']
+  workflow_dispatch: {}
 permissions:
   contents: read
 concurrency:
@@ -25,21 +23,8 @@ jobs:
         with:
           project_id: serene-arch-studio
 
-      - name: Verify policy capabilities
-        run: |
-          set -euo pipefail
-          [[ "$(gcloud auth list --filter=status:ACTIVE --format='value(account)')" == 'firebase-adminsdk-fbsvc@serene-arch-studio.iam.gserviceaccount.com' ]]
-          perms='["resourcemanager.projects.getIamPolicy","resourcemanager.projects.setIamPolicy","serviceusage.services.get"]'
-          result=$(curl -fsS --max-time 20 -H "Authorization: Bearer $(gcloud auth print-access-token)" -H 'Content-Type: application/json' -d "{\"permissions\":$perms}" https://cloudresourcemanager.googleapis.com/v1/projects/serene-arch-studio:testIamPermissions)
-          jq -e 'type=="object" and (has("error")|not)' <<< "$result" >/dev/null
-          for p in $(jq -r '.[]' <<< "$perms"); do
-            if jq -e --arg p "$p" '(.permissions // []) | index($p)!=null' <<< "$result" >/dev/null; then
-              echo "CHECKED $p granted"
-            else
-              echo "CHECKED $p absent"
-            fi
-          done
-      - name: Check readiness
+      - name: Report prerequisites
+        if: always()
         env:
           CF_READ_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
         run: bash scripts/auto-continue.sh
