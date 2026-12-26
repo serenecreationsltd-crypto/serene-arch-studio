@@ -14,10 +14,10 @@ jobs:
           KEY: ${{ secrets.REPLICATE_TOKEN }}
         run: |
           set -euo pipefail
-          result=$(curl --max-time 15 -sS -o "$RUNNER_TEMP/provider" -w '%{http_code}' -H "Authorization: Bearer $KEY" https://api.replicate.com/v1/account)
-          echo "Replicate account HTTP $result"
+          result=$(curl --max-time 15 -sS -o "$RUNNER_TEMP/provider" -w '%{http_code}' -H "Authorization: Bearer $KEY" https://api.replicate.com/v1/models/lucataco/sdxl-controlnet)
+          echo "Replicate model HTTP $result"
           test "$result" = 200
-          jq -e '.username | type=="string" and length>0' "$RUNNER_TEMP/provider" >/dev/null
+          jq -e '.latest_version.id | type=="string" and length>0' "$RUNNER_TEMP/provider" >/dev/null
       - name: Verify staging binding
         if: always()
         env:
