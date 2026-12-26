@@ -1,6 +1,8 @@
 name: Serene readiness (read only)
 on:
-  workflow_dispatch: {}
+  push:
+    branches: ['audit/readiness-1b3ffdf']
+    paths: ['.github/workflows/auto-continue.yml']
 permissions:
   contents: read
 concurrency:
@@ -23,8 +25,11 @@ jobs:
         with:
           project_id: serene-arch-studio
 
-      - name: Report prerequisites
-        if: always()
-        env:
-          CF_READ_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
-        run: bash scripts/auto-continue.sh
+      - name: Confirm principal matches repository documentation
+        run: |
+          if [[ "$(gcloud auth list --filter=status:ACTIVE --format='value(account)')" == 'firebase-adminsdk-fbsvc@serene-arch-studio.iam.gserviceaccount.com' ]]; then
+            echo 'Principal CHECKED matches'
+          else
+            echo 'Principal FAILED mismatch'
+            exit 1
+          fi
