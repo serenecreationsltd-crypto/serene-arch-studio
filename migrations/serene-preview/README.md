@@ -24,3 +24,12 @@ Briefs, checkout and renders require Idempotency-Key unique per user and operati
 ## Release checks
 
 Publish only the separate private staging Worker. Verify bindings, absence of public endpoints, real Firebase test identity, CPU limits and free quota headroom before considering integration. No production routing, backend writes, external dispatch or production credentials are required. Keep all existing Workers unchanged.
+
+## Browser and provider checks
+
+Run `CHROMIUM=/path/to/chromium npm run test:browser` with Node 24. The browser test serves the client module on a synthetic origin and dispatches requests directly to local workerd with disposable D1 and generated test keys. It exercises the client API, not the production marketplace UI. It does not deploy or call external providers.
+
+- client.mjs expects a trusted Firebase token supplier and a same-origin /api/preview/ gateway stripping that prefix before forwarding to the private Worker. No public proxy or production routing is configured. Never use a ChatGPT login token as a Firebase ID token. A verified server-side account link or a separate approved staging login is required.
+- sandbox.mjs is server-only. The status reader targets Pesapal sandbox only. It needs an authenticated sandbox token and an order tracking ID associated with the stored merchant reference. Test responses never mark an order paid. Never accept a callback as payment proof. Retain the existing Serene merchant for separately approved live integration.
+- renderPayload needs a trusted, ownership-checked asset registry. Pass only server-issued URLs for approved assets. No render provider submission is performed.
+- The deployed preview remains private. Welcome and review jobs stay pending. No email, payment or render processor is started by these modules.
