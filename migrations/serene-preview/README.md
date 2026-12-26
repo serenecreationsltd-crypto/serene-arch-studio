@@ -1,12 +1,12 @@
 # Serene backend migration preview
 
-Run `node test.mjs` with Node 24. This uses disposable SQLite, an in-memory D1 adapter and fake identities. No network or third-party packages are required. Never use the test identity implementation in a Worker.
+Run npm install and npm test with Node 24. Tests use local SQLite, workerd, simulated D1 and synthetic signing keys. No production accounts or payments are needed.
 
-This branch adds no live resources. The Worker has no routes, credentials, timers or bindings. Only GET /health responds without configuration. A readiness response from that route does not indicate a connected database.
+The staging configuration targets only serene-preview-db. Its schema was installed in Cloudflare and verified by reading sqlite_master. Do not reapply schema.sql. Public hosting and preview URLs are disabled. Configuration alone does not prove a remote release.
 
 ## Integration contract
 
-All business calls require a Bearer token. IDENTITY is a future private service binding. Its /verify endpoint must validate signature, issuer, audience, expiry and account status for the intended Firebase project and return a stable uid plus a server-controlled tenderEditor flag. DB is a proposed isolated D1 binding using schema.sql. Use synthetic data only. JSON POSTs require Content-Length up to 32 KiB. See test.mjs for request examples.
+stage.mjs verifies Firebase RS256 ID tokens for serene-arch-studio with Google public keys, verified email and the boolean custom claim serenePreview=true. Use only synthetic staging accounts. No custom claims have been assigned. This check does not detect revoked sessions before token expiry. The tenderEditor claim gates imports. No browser-controlled UID is trusted. JSON POSTs accept up to 32 KiB. See test.mjs for route examples.
 
 | Route | Preview behaviour | Before live use |
 |---|---|---|
@@ -21,6 +21,6 @@ All business calls require a Bearer token. IDENTITY is a future private service 
 
 Briefs, checkout and renders require Idempotency-Key unique per user and operation. Duplicate identical requests return the same job. Changed data with the same key returns 409. Pending records have no consumer. There is no payment, email delivery, provider invocation or production data sync.
 
-## Separate approval required
+## Release checks
 
-First test in a local Workers runtime with local D1 and synthetic identity, including concurrent retries, CPU, body limits and rollback. Confirm unused free D1 and Workers allowances and provider costs. Proposed later staging resources are one new Worker serene-backend-preview and one empty database serene-preview-db. No existing Workers, websites, Firebase rules, DNS, routes or subdomains should be replaced. No production IAM, billing, secrets or cron changes are part of this branch. Only connect a verified identity service in a separately reviewed change. Keep rollout blocked until these checks pass. Discarding this branch requires no production rollback.
+Publish only the separate private staging Worker. Verify bindings, absence of public endpoints, real Firebase test identity, CPU limits and free quota headroom before considering integration. No production routing, backend writes, external dispatch or production credentials are required. Keep all existing Workers unchanged.

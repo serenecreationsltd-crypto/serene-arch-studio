@@ -33,9 +33,19 @@ export default {async fetch(req,env){
       }
       if(req.method!=='POST')fail(405,'POST required')
       if(!req.headers.get('content-type')?.startsWith('application/json'))fail(415,'JSON required')
-      const size=Number(req.headers.get('content-length')??-1)
-      if(size<0||size>32768)fail(413,'Bounded body required')
-      const b=await req.json().catch(()=>fail(400,'Malformed JSON'))
+      if(!req.body)fail(400,'Missing body')
+      const reader=req.body.getReader()
+      const bytes=new Uint8Array(32768)
+      let used=0,b
+      for(;;){
+        const {done,value}=await reader.read()
+        if(done)break
+        if(used+value.length>bytes.length){await reader.cancel();fail(413,'Request too large')}
+        bytes.set(value,used)
+        used+=value.length
+      }
+      try{b=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,used)))}
+      catch{fail(400,'Malformed JSON')}
       if(!b||typeof b!=='object'||Array.isArray(b))fail(400,'Invalid object')
       const job=(kind,ref,payload)=>sql('INSERT INTO jobs(id,uid,kind,ref,payload) VALUES(?,?,?,?,?) ON CONFLICT(uid,kind,ref) DO NOTHING',crypto.randomUUID(),uid,kind,ref,JSON.stringify(payload))
       if(path==='/register'){

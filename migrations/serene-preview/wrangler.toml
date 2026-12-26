@@ -1,6 +1,9 @@
 name = "serene-backend-preview"
-main = "worker.mjs"
+main = "stage.mjs"
 compatibility_date = "2025-09-01"
 workers_dev = false
 preview_urls = false
-# Intentionally unbound. No routes, schedules, production credentials or databases.
+[[d1_databases]]
+binding = "DB"
+database_name = "serene-preview-db"
+database_id = "431c7da2-4971-4fe0-babe-798b24fded90"
