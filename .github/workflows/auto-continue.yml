@@ -1,25 +1,8 @@
-name: Auto-continue setup
-
-# Hourly: as soon as the owner finishes a step (Blaze + permissions script,
-# Cloudflare token, Supabase token + Google redirect address), this starts the
-# matching deploy or switches Google sign-in on. Quiet (green) while waiting.
-# See scripts/auto-continue.sh.
-
+name: Serene readiness (read only)
 on:
-  schedule:
-    - cron: '17 * * * *'
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/auto-continue.yml'
-      - 'scripts/auto-continue.sh'
   workflow_dispatch: {}
-
 permissions:
   contents: read
-  actions: write
-  checks: read
-
 concurrency:
   group: auto-continue
   cancel-in-progress: false
@@ -40,10 +23,8 @@ jobs:
         with:
           project_id: serene-arch-studio
 
-      - name: Continue whatever is ready
+      - name: Report prerequisites
+        if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          CF_READ_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
         run: bash scripts/auto-continue.sh

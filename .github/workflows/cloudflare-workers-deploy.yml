@@ -1,37 +1,18 @@
-name: Deploy Cloudflare Workers
-
-# Deploys every Worker in workers/<folder>/ that has a wrangler.toml
-# (serene-ai-proxy, serene-growth, serene-blog). Authenticated with one
-# repository secret, no token in code:
-#   CLOUDFLARE_API_TOKEN   API token from the "Edit Cloudflare Workers" template
-# The account ID is an identifier, not a secret, so it is set below
-# (a CLOUDFLARE_ACCOUNT_ID secret, if present, overrides it).
-#
-# Each run: 1) build check (wrangler --dry-run, no token needed);
-# 2) drift check: compares wrangler.toml with the live Worker and stops if
-#    the deploy would remove or change a live binding or setting;
-# 3) deploy. Without the token, only step 1 runs and the job passes with a warning.
-# See workers/README.md.
-
+name: Single Worker release
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'workers/**'
-      - 'scripts/cf-worker-drift.py'
-      - '.github/workflows/cloudflare-workers-deploy.yml'
   workflow_dispatch:
     inputs:
       worker:
-        description: 'Folder under workers/ to deploy (leave blank for all)'
-        required: false
-        default: ''
-      allow_drift:
-        description: 'Allow config changes (deploy even if wrangler.toml differs from the live Worker)'
-        type: boolean
-        required: false
-        default: false
-
+        description: Select reviewed Worker
+        required: true
+        type: choice
+        options: [serene-blog, serene-growth, serene-ai-proxy]
+      approved_sha:
+        description: Full main commit SHA after explicit release approval
+        required: true
+        type: string
+permissions:
+  contents: read
 concurrency:
   group: cloudflare-workers-deploy
   cancel-in-progress: false
@@ -48,18 +29,25 @@ jobs:
     outputs:
       workers: ${{ steps.find.outputs.workers }}
     steps:
+      - name: Require matching approved revision
+        env:
+          SHA: ${{ inputs.approved_sha }}
+        run: test "$GITHUB_REF" = refs/heads/main && test "$SHA" = "$GITHUB_SHA"
       - uses: actions/checkout@v4
       - id: find
         env:
           WANT: ${{ github.event.inputs.worker }}
+
         run: |
+          case "$WANT" in serene-blog|serene-growth|serene-ai-proxy) ;; *) exit 1 ;; esac
           list=$(for d in workers/*/; do
                    [ -d "$d" ] || continue
                    [ -f "$d/wrangler.toml" ] || continue   # the drift check reads wrangler.toml
                    n=$(basename "$d")
-                   if [ -z "$WANT" ] || [ "$WANT" = "$n" ]; then echo "$n"; fi
+                   if [ "$WANT" = "$n" ]; then echo "$n"; fi
                  done | jq -R . | jq -sc .)
           [ -n "$list" ] || list='[]'
+          test "$(jq length <<< "$list")" = 1 || exit 1
           echo "workers=$list" >> "$GITHUB_OUTPUT"
           echo "Workers to deploy: $list"
 
@@ -101,7 +89,8 @@ jobs:
         run: |
           if [ -z "$CF_TOKEN" ]; then
             echo "::warning title=Not deployed (Cloudflare token missing)::Build check passed. Add the repository secret CLOUDFLARE_API_TOKEN (see workers/README.md) and re-run to deploy."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "WAITING — missing token" >> "$GITHUB_STEP_SUMMARY"
+            exit 2
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
@@ -111,10 +100,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || env.CF_ACCOUNT_ID }}
-          ALLOW_DRIFT: ${{ github.event.inputs.allow_drift }}
+          ALLOW_DRIFT: 'false'
         run: python3 scripts/cf-worker-drift.py "workers/${{ matrix.worker }}"
 
-      - name: Deploy with Wrangler
+      - id: upload
+        name: Deploy with Wrangler
         if: steps.creds.outputs.deploy == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
@@ -124,3 +114,16 @@ jobs:
           wranglerVersion: ${{ env.WRANGLER_VERSION }}
           command: deploy
 
+
+      - name: Report upload outcome
+        if: always()
+        env:
+          RESULT: ${{ steps.upload.outcome }}
+          CRED: ${{ steps.creds.outcome }}
+        run: |
+          if [ "$RESULT" = success ]; then
+            echo "DEPLOYED — ${{ matrix.worker }} at $GITHUB_SHA (Wrangler only, health unverified)" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$CRED" != failure ]; then
+            echo "FAILED — ${{ matrix.worker }} build, drift or upload" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
