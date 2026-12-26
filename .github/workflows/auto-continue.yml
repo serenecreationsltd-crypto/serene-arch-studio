@@ -1,8 +1,6 @@
 name: Serene readiness (read only)
 on:
-  push:
-    branches: ['audit/readiness-1b3ffdf']
-    paths: ['.github/workflows/auto-continue.yml']
+  workflow_dispatch: {}
 permissions:
   contents: read
 concurrency:
@@ -25,10 +23,6 @@ jobs:
         with:
           project_id: serene-arch-studio
 
-      - name: Verify effective read permissions
-        run: |
-          set -euo pipefail
-          curl -fsS --max-time 20 -H "Authorization: Bearer $(gcloud auth print-access-token)" -H 'Content-Type: application/json' -d '{"permissions":["serviceusage.services.get","serviceusage.services.list","serviceusage.services.use"]}' https://cloudresourcemanager.googleapis.com/v1/projects/serene-arch-studio:testIamPermissions | jq -c '.permissions // []'
       - name: Report prerequisites
         if: always()
         env:
