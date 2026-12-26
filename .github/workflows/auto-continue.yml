@@ -1,6 +1,8 @@
 name: Serene readiness (read only)
 on:
-  workflow_dispatch: {}
+  push:
+    branches: ['audit/readiness-1b3ffdf']
+    paths: ['scripts/auto-continue.sh']
 permissions:
   contents: read
 concurrency:
