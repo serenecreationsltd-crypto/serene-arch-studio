@@ -25,3 +25,28 @@ export async function renderPayload(job,findAsset){
     new URL(asset.previewURL).protocol!=='https:')throw Error('Asset unavailable')
   return {uid:job.uid,sourceURL:asset.previewURL,style:input.style,environment:input.environment,material:input.material}
 }
+
+export async function pesapalDemoToken(key,secret,transport=fetch){
+  if(!key||!secret)throw Error('Sandbox credentials missing')
+  const response=await transport('https://cybqa.pesapal.com/pesapalv3/api/Auth/RequestToken',{
+    method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},
+    redirect:'error',signal:AbortSignal.timeout(15000),
+    body:JSON.stringify({consumer_key:key,consumer_secret:secret})
+  })
+  if(!response.ok)throw Error('Sandbox authentication failed')
+  const result=await response.json()
+  if(!result.token||result.error)throw Error('No sandbox token')
+  return result.token
+}
+
+// Read provider metadata only. Never initiates a billable prediction.
+export async function checkModel(token,transport=fetch){
+  if(!token)throw Error('Missing provider credential')
+  const res=await transport('https://api.replicate.com/v1/models/lucataco/sdxl-controlnet',{
+    headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)
+  })
+  if(!res.ok)throw Error('Model unavailable: '+res.status)
+  const model=await res.json()
+  if(!model.latest_version?.id)throw Error('Missing model version')
+  return model.latest_version.id
+}

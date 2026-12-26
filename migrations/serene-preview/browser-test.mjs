@@ -6,18 +6,23 @@ const {publicKey,privateKey}=await generateKeyPair('RS256',{extractable:true})
 const jwk={...await exportJWK(publicKey),kid:'test',alg:'RS256'}
 const now=Math.floor(Date.now()/1000)
 const issue=async (sub,tenderEditor=false)=>new SignJWT({iss:'https://securetoken.google.com/serene-arch-studio',aud:'serene-arch-studio',sub,tenderEditor,iat:now,exp:now+300,auth_time:now,email_verified:true,serenePreview:true}).setProtectedHeader({alg:'RS256',kid:'test'}).sign(privateKey)
-const mf=new Miniflare({modules:true,script:readFileSync('.local-test/stage.js','utf8'),compatibilityDate:'2025-09-01',d1Databases:['DB'],outboundService:request=>{
+const mf=new Miniflare({workers:[{name:'gateway',modules:true,script:readFileSync('gateway.mjs','utf8'),compatibilityDate:'2025-09-01',serviceBindings:{SERENE_PREVIEW:'backend'}},{name:'backend',modules:true,script:readFileSync('.local-test/stage.js','utf8'),compatibilityDate:'2025-09-01',d1Databases:['DB'],outboundService:request=>{
   assert.equal(request.url,'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
   return Response.json({keys:[jwk]})
-}})
+}}]})
 import {chromium} from 'playwright-core'
 import {checkPesapalSandbox,renderPayload} from './sandbox.mjs'
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',headless:true})
 try{
-  const db=await mf.getD1Database('DB')
+  const db=await mf.getD1Database('DB','backend')
   await db.exec(readFileSync('schema.sql','utf8'))
   await db.exec("INSERT INTO offers VALUES('consultation',75000,1)")
   const identities={client:await issue('client'),engineer:await issue('engineer'),editor:await issue('editor',true)}
+  const root='https://preview.invalid/api/preview/'
+  assert.equal((await mf.dispatchFetch(root+'jobs')).status,401)
+  assert.equal((await mf.dispatchFetch(root+'unknown')).status,404)
+  assert.equal((await mf.dispatchFetch(root+'jobs',{headers:{Origin:'https://other.invalid'}})).status,403)
+  assert.equal((await mf.dispatchFetch(root+'jobs',{headers:{Authorization:'Bearer wrong'}})).status,401)
   const page=await browser.newPage()
   await page.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url())
@@ -25,7 +30,7 @@ try{
     if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<title>Serene integration test</title>'})
     if(url.pathname==='/client.mjs')return route.fulfill({contentType:'text/javascript',body:readFileSync('client.mjs','utf8')})
     if(!url.pathname.startsWith('/api/preview/'))return route.abort()
-    const result=await mf.dispatchFetch(url.href.replace('/api/preview/','/'),{
+    const result=await mf.dispatchFetch(url.href,{
       method:req.method(),headers:req.headers(),body:req.postData()||undefined
     })
     await route.fulfill({status:result.status,contentType:'application/json',body:await result.text()})
@@ -72,5 +77,5 @@ try{
     })
     assert.equal(checked.state,expected)
   }
-  console.log('PASS Chromium → local Worker → D1, two profiles, tender permissions, BOQ, brief, checkout, render ownership, eight simulated payment outcomes')
+  console.log('PASS Chromium → private gateway → local Worker → D1, two profiles, tender permissions, BOQ, brief, checkout, render ownership, eight simulated payment outcomes')
 }finally{await browser.close();await mf.dispose()}

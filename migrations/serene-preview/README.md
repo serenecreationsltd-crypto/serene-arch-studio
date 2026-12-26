@@ -33,3 +33,11 @@ Run `CHROMIUM=/path/to/chromium npm run test:browser` with Node 24. The browser 
 - sandbox.mjs is server-only. The status reader targets Pesapal sandbox only. It needs an authenticated sandbox token and an order tracking ID associated with the stored merchant reference. Test responses never mark an order paid. Never accept a callback as payment proof. Retain the existing Serene merchant for separately approved live integration.
 - renderPayload needs a trusted, ownership-checked asset registry. Pass only server-issued URLs for approved assets. No render provider submission is performed.
 - The deployed preview remains private. Welcome and review jobs stay pending. No email, payment or render processor is started by these modules.
+
+## Private gateway and provider preflight — 26 December 2026
+
+gateway.mjs is a staging-only handler for /api/preview/. Bind SERENE_PREVIEW to the existing serene-backend-preview Worker from a trusted Cloudflare caller. Do not point it at workers.dev. Only the explicit method/path allowlist passes through. The handler drops cookies and forwards the Firebase bearer token and optional idempotency key. The browser suite exercises the service binding using two workerd isolates. No remote gateway is installed.
+
+For the hosted marketplace, first confirm whether the hosting runtime supports a Cloudflare service binding in this account. A different runtime needs a separately approved authenticated bridge. Do not trust a ChatGPT session token or match accounts by email alone. An isolated test login needs a verified Firebase email and the Boolean serenePreview claim. Do not assign that claim to customer accounts.
+
+The existing GitHub Replicate credential passed read-only account and model checks in runs 51986299518 and 51986612334. The demo-only Pesapal token helper was checked using the Uganda sandbox fixture from https://developer.pesapal.com/start/test-data/. An unknown synthetic tracking ID did not reconcile. No live merchant keys, predictions, notifications or payment transactions were used. Public demo credentials are not included in source. Production settlement and dispatch are outside this test.
