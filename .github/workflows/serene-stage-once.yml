@@ -1,0 +1,34 @@
+name: Private staging only
+on:
+  push:
+    branches: ['preview/serene-backend-migration']
+    paths: ['.github/workflows/serene-stage-once.yml']
+permissions:
+  contents: read
+concurrency: serene-staging-only
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create private Worker only if absent and verify
+        env:
+          CF: ${{ secrets.SERENE_PRIVATE_CREATE_04EAB28 }}
+        run: |
+          set -eu -o pipefail
+          test -n "$CF"
+          base=https://api.cloudflare.com/client/v4/accounts/aec23a55e10eea9fcb2cb9bcbaf69298/workers/scripts
+          url=$base/serene-backend-preview
+          api(){ curl -sS --max-time 45 -H "Authorization: Bearer $CF" "$@"; }
+          api "$base" | jq -e '.success and (.result|type=="array") and ([.result[].id]|index("serene-backend-preview")==null)'
+          meta='{"main_module":"stage.js","compatibility_date":"2025-09-01","bindings":[{"type":"d1","name":"DB","id":"431c7da2-4971-4fe0-babe-798b24fded90"}]}'
+          api -X PUT "$url" -H 'If-None-Match: *' -F "metadata=$meta;type=application/json" -F 'stage.js=@stage.js;type=application/javascript+module' > "$RUNNER_TEMP/result"
+          jq '{success,errors,version:.result.deployment_id}' "$RUNNER_TEMP/result"
+          jq -e '.success' "$RUNNER_TEMP/result"
+          api -X POST "$url/subdomain" -H 'Content-Type: application/json' -d '{"enabled":false,"previews_enabled":false}' | jq -e '.success'
+          api "$url/subdomain" | tee >(jq '{success,result,errors}' >&2) | jq -e '.success and .result.enabled==false and .result.previews_enabled==false'
+          api "$url/settings" | tee >(jq '{success,errors,db:[.result.bindings[]?|select(.type=="d1")|{name,id}]}' >&2) | jq -e '.success and any(.result.bindings[]; .type=="d1" and .name=="DB" and .id=="431c7da2-4971-4fe0-babe-798b24fded90")'
+          echo 'Private staging Worker and DB binding verified'
