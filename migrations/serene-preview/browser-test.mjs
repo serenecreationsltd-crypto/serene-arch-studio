@@ -6,7 +6,7 @@ const {publicKey,privateKey}=await generateKeyPair('RS256',{extractable:true})
 const jwk={...await exportJWK(publicKey),kid:'test',alg:'RS256'}
 const now=Math.floor(Date.now()/1000)
 const issue=async (sub,tenderEditor=false)=>new SignJWT({iss:'https://securetoken.google.com/serene-arch-studio',aud:'serene-arch-studio',sub,tenderEditor,iat:now,exp:now+300,auth_time:now,email_verified:true,serenePreview:true}).setProtectedHeader({alg:'RS256',kid:'test'}).sign(privateKey)
-const mf=new Miniflare({workers:[{name:'gateway',modules:true,script:readFileSync('gateway.mjs','utf8'),compatibilityDate:'2025-09-01',serviceBindings:{SERENE_PREVIEW:'backend'}},{name:'backend',modules:true,script:readFileSync('.local-test/stage.js','utf8'),compatibilityDate:'2025-09-01',d1Databases:['DB'],outboundService:request=>{
+const mf=new Miniflare({workers:[{name:'gateway',modules:true,script:readFileSync('gateway.mjs','utf8'),compatibilityDate:'2025-09-01',serviceBindings:{SERENE_PREVIEW:'backend'}},{name:'backend',modules:true,script:readFileSync('.local-test/entry.js','utf8'),compatibilityDate:'2025-09-01',d1Databases:['DB'],outboundService:request=>{
   assert.equal(request.url,'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
   return Response.json({keys:[jwk]})
 }}]})
