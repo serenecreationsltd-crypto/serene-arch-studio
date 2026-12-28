@@ -14,3 +14,7 @@ keep_vars = true
 
 # Route serenecreations.org/blog* is managed in the dashboard. With no
 # routes listed here, deploys leave it in place.
+
+[observability]
+enabled = true
+head_sampling_rate = 1
