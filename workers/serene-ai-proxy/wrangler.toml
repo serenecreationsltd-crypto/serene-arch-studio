@@ -20,3 +20,7 @@ id = "23c4e60cf76d4deab1cfa879414ed1df"   # serene-ai-ratelimit
 #   ANTHROPIC_API_KEY, SERVER_SECRET, FIREBASE_SECRET
 # Cron: the daily tender-scrape schedule stays as set in the dashboard.
 # There's no [triggers] block, so deploys leave it untouched.
+
+[observability]
+enabled = true
+head_sampling_rate = 1
