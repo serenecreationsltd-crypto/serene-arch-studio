@@ -1,102 +1,56 @@
-name: Deploy Firebase Hosting
-
+name: Firebase Hosting release (isolated, reviewed)
+# The public corporate domain is hosted by Landingsite. Never register,
+# transfer, or alter its root/www DNS from Firebase deployment automation.
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - 'public/**'
-      - 'firebase.json'
-      - '.github/workflows/firebase-hosting-deploy.yml'
   workflow_dispatch:
-
+    inputs:
+      approved_sha:
+        description: Full main commit SHA approved for Firebase Hosting only
+        required: true
+        type: string
+permissions:
+  contents: read
 concurrency:
   group: firebase-hosting-deploy
   cancel-in-progress: false
-
 env:
   FIREBASE_PROJECT: serene-arch-studio
-
 jobs:
   deploy:
-    name: Deploy Firebase Hosting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js 18
-        uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-
-      - name: Install firebase-tools
-        run: npm install -g firebase-tools@13.29.1 --quiet 2>&1 | tail -5
-
-      - name: Write service account key
-        run: |
-          echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}' > service-account.json
-
-      - name: Deploy to Firebase Hosting
+      - name: Require reviewed main revision
         env:
-          GOOGLE_APPLICATION_CREDENTIALS: service-account.json
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: test "$GITHUB_REF" = refs/heads/main && test "$APPROVED_SHA" = "$GITHUB_SHA"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: serene-arch-studio
+      - name: Refuse deployment if corporate root or www is attached
         run: |
-          firebase deploy \
-            --only hosting \
-            --project ${{ env.FIREBASE_PROJECT }} \
-            --non-interactive
-
-      - name: Register custom domain serenecreations.org
-        run: |
-          gcloud auth activate-service-account --key-file=service-account.json --quiet
-          TOKEN=$(gcloud auth print-access-token)
-          API="https://firebasehosting.googleapis.com/v1beta1/projects/${{ env.FIREBASE_PROJECT }}/sites/${{ env.FIREBASE_PROJECT }}"
-
-          echo "::group::Registering serenecreations.org"
-          curl -s -X POST \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"domainName":"serenecreations.org"}' \
-            "$API/domains" | jq .
-          echo "::endgroup::"
-
-          echo "::group::Registering www.serenecreations.org"
-          curl -s -X POST \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"domainName":"www.serenecreations.org"}' \
-            "$API/domains" | jq .
-          echo "::endgroup::"
-
-          echo "::group::All domains and required DNS records"
-          DOMAINS_JSON=$(curl -s -H "Authorization: Bearer $TOKEN" "$API/domains")
-          echo "$DOMAINS_JSON" | jq -r '
-            .domains[] |
-            "=== DOMAIN: \(.domainName) | STATUS: \(.domainStatus) ===",
-            (.provisioning.dnsRequiredRecords // [] | .[] |
-              "  ADD DNS: \(.requiredDnsRecord.type) \(.requiredDnsRecord.name) -> \(.requiredDnsRecord.rrdatas | join(", "))"),
-            (.provisioning.certChallenge.dnsChallenge.records // [] | .[] |
-              "  TXT: \(.name) -> \(.value)"),
-            ""
-          ' || echo "$DOMAINS_JSON"
-          echo "::endgroup::"
-
-          echo "## Cloudflare DNS Records Required" >> $GITHUB_STEP_SUMMARY
-          echo "Add these to Cloudflare with **DNS only (grey cloud, proxy OFF)**" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "$DOMAINS_JSON" | jq -r '
-            .domains[] |
-            "### \(.domainName) — Status: \(.domainStatus)",
-            "| Type | Name | Value |",
-            "|------|------|-------|",
-            (.provisioning.dnsRequiredRecords // [] | .[] |
-              "| \(.requiredDnsRecord.type) | \(.requiredDnsRecord.name) | \(.requiredDnsRecord.rrdatas | join(", ")) |"),
-            (.provisioning.certChallenge.dnsChallenge.records // [] | .[] |
-              "| TXT | \(.name) | \(.value) |"),
-            ""
-          ' >> $GITHUB_STEP_SUMMARY || echo "$DOMAINS_JSON" >> $GITHUB_STEP_SUMMARY
-
-      - name: Clean up service account key
-        if: always()
-        run: rm -f service-account.json
+          set -euo pipefail
+          token=$(gcloud auth print-access-token)
+          response=$(curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $token" \
+            "https://firebasehosting.googleapis.com/v1beta1/projects/$FIREBASE_PROJECT/sites/$FIREBASE_PROJECT/customDomains")
+          jq -e '
+            (type == "object") and
+            ((.nextPageToken // "") == "") and
+            ((.customDomains // []) | type == "array") and
+            (all((.customDomains // [])[];
+              (.name | type == "string") and
+              ((.name | split("/") | last | ascii_downcase) as $d |
+                ($d != "serenecreations.org" and $d != "www.serenecreations.org"))))
+          ' <<< "$response" >/dev/null
+      - name: Deploy only Firebase Hosting
+        run: npx --yes firebase-tools@13.29.1 deploy --only hosting --project "$FIREBASE_PROJECT" --non-interactive
+      - name: Report scope
+        run: echo "Firebase Hosting uploaded; public health not independently verified. Landingsite/DNS not changed." >> "$GITHUB_STEP_SUMMARY"
